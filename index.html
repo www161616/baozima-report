@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>包子媽 進銷存・毛利報表</title>
+<style>
+  :root{
+    --bg:#f4f5f7; --panel:#ffffff; --ink:#1f2430; --muted:#6b7280; --line:#e5e7eb;
+    --brand:#0f766e; --brand-d:#0b5b54; --accent:#ea580c;
+    --good:#15803d; --good-bg:#dcfce7; --bad:#b91c1c; --bad-bg:#fee2e2;
+    --warn:#b45309; --warn-bg:#fef3c7; --info:#1d4ed8; --info-bg:#dbeafe;
+    --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.1);
+    --radius:12px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:"Segoe UI","Microsoft JhengHei",-apple-system,system-ui,"Noto Sans TC",sans-serif;
+    background:var(--bg); color:var(--ink); font-size:14px; line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+  }
+  .num{font-variant-numeric:tabular-nums; font-feature-settings:"tnum"}
+
+  /* ---------- Header ---------- */
+  header.app{
+    background:linear-gradient(120deg,var(--brand-d),var(--brand));
+    color:#fff; padding:18px 22px; display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+  }
+  header.app h1{font-size:19px; margin:0; font-weight:700; letter-spacing:.5px}
+  header.app .sub{font-size:12px; opacity:.85; margin-top:2px}
+  header.app .spacer{flex:1}
+  .file-meta{font-size:12px; opacity:.95; text-align:right; line-height:1.6}
+  .file-meta b{font-weight:700}
+
+  /* ---------- Drop zone ---------- */
+  #drop{
+    margin:22px; padding:48px 24px; border:2px dashed #cbd5e1; border-radius:var(--radius);
+    background:var(--panel); text-align:center; color:var(--muted); cursor:pointer; transition:.15s;
+  }
+  #drop.hot{border-color:var(--brand); background:#ecfdf5; color:var(--brand-d)}
+  #drop h2{margin:0 0 6px; color:var(--ink); font-size:17px}
+  #drop .big{font-size:34px; margin-bottom:8px}
+  #drop input{display:none}
+
+  /* ---------- Toolbar ---------- */
+  .toolbar{
+    position:sticky; top:0; z-index:20; background:rgba(255,255,255,.92); backdrop-filter:blur(6px);
+    border-bottom:1px solid var(--line); padding:10px 22px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;
+  }
+  .toolbar select,.toolbar input[type=search]{
+    font:inherit; padding:7px 10px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink);
+  }
+  .toolbar input[type=search]{min-width:180px}
+  .toolbar label{font-size:12px; color:var(--muted); margin-right:-4px}
+  .btn{
+    font:inherit; font-weight:600; padding:7px 14px; border:1px solid var(--line); border-radius:8px;
+    background:#fff; color:var(--ink); cursor:pointer; transition:.12s;
+  }
+  .btn:hover{border-color:var(--brand); color:var(--brand-d)}
+  .btn.primary{background:var(--brand); border-color:var(--brand); color:#fff}
+  .btn.primary:hover{background:var(--brand-d)}
+  .btn.ghost{background:transparent}
+
+  /* ---------- Tabs ---------- */
+  .tabs{display:flex; gap:4px; padding:14px 22px 0; flex-wrap:wrap}
+  .tab{
+    padding:9px 16px; border:1px solid transparent; border-bottom:none; border-radius:10px 10px 0 0;
+    cursor:pointer; color:var(--muted); font-weight:600; background:transparent;
+  }
+  .tab:hover{color:var(--ink)}
+  .tab.active{background:var(--panel); color:var(--brand-d); border-color:var(--line); box-shadow:0 -2px 0 var(--brand) inset}
+
+  main{padding:0 22px 60px}
+  .view{display:none}
+  .view.active{display:block}
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:18px; margin-top:16px}
+  .panel h3{margin:0 0 14px; font-size:15px; display:flex; align-items:center; gap:8px}
+  .panel h3 .tag{font-size:11px; font-weight:600; color:var(--muted); background:var(--bg); padding:2px 8px; border-radius:20px}
+  .panel-head{display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:14px; flex-wrap:wrap}
+  .panel-head h3{margin:0}
+
+  /* ---------- KPI ---------- */
+  .kpi-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:14px}
+  .kpi{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); padding:16px 16px 14px}
+  .kpi .label{font-size:12px; color:var(--muted); font-weight:600}
+  .kpi .val{font-size:26px; font-weight:800; margin-top:6px; letter-spacing:-.5px}
+  .kpi .note{font-size:11.5px; color:var(--muted); margin-top:4px}
+  .kpi.hl{background:linear-gradient(120deg,#0f766e,#0d9488); color:#fff; border:none}
+  .kpi.hl .label,.kpi.hl .note{color:rgba(255,255,255,.85)}
+  .kpi.warn .val{color:var(--warn)} .kpi.bad .val{color:var(--bad)} .kpi.good .val{color:var(--good)}
+
+  /* ---------- Table ---------- */
+  .tbl-wrap{overflow-x:auto; border:1px solid var(--line); border-radius:10px}
+  table{border-collapse:collapse; width:100%; font-size:13px}
+  th,td{padding:9px 12px; text-align:left; white-space:nowrap}
+  thead th{
+    background:#f8fafc; color:var(--muted); font-weight:700; font-size:12px; position:sticky; top:0;
+    border-bottom:2px solid var(--line); cursor:pointer; user-select:none;
+  }
+  thead th.sortable:hover{color:var(--brand-d)}
+  thead th .arr{opacity:.4; font-size:10px}
+  thead th.asc .arr,thead th.desc .arr{opacity:1; color:var(--brand)}
+  tbody tr{border-bottom:1px solid #f1f3f5}
+  tbody tr:hover{background:#fafbfc}
+  td.r,th.r{text-align:right}
+  td.c,th.c{text-align:center}
+  tfoot td{background:#f8fafc; font-weight:800; border-top:2px solid var(--line)}
+  .pos{color:var(--good); font-weight:600} .neg{color:var(--bad); font-weight:600}
+  .pill{font-size:11px; font-weight:600; padding:2px 9px; border-radius:20px; display:inline-block}
+  .pill.g{background:var(--good-bg); color:var(--good)} .pill.r{background:var(--bad-bg); color:var(--bad)}
+  .pill.w{background:var(--warn-bg); color:var(--warn)} .pill.b{background:var(--info-bg); color:var(--info)}
+  .pill.n{background:var(--bg); color:var(--muted)}
+  .bar{height:7px; background:var(--bg); border-radius:6px; overflow:hidden; min-width:60px; display:inline-block; vertical-align:middle; width:90px}
+  .bar > i{display:block; height:100%; background:var(--brand); border-radius:6px}
+  .sub-row td{background:#fbfdfc; font-size:12px; color:#475569}
+  .expand{cursor:pointer; color:var(--brand); font-weight:700; width:26px; text-align:center}
+
+  .empty{padding:80px 20px; text-align:center; color:var(--muted)}
+  .hint{font-size:12px; color:var(--muted); margin:8px 2px 0; line-height:1.6}
+  .row2{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+  @media(max-width:880px){.row2{grid-template-columns:1fr}}
+
+  /* ---------- Print ---------- */
+  .print-only{display:none}
+  @media print{
+    @page{size:A4 landscape; margin:12mm}
+    body{background:#fff; font-size:11px}
+    header.app,.toolbar,.tabs,#drop,.no-print,.expand,.btn{display:none !important}
+    main{padding:0}
+    .view{display:none !important}
+    .view.active{display:block !important}
+    .panel,.kpi{box-shadow:none; break-inside:avoid}
+    .print-only{display:block; margin-bottom:10px}
+    .print-only h1{font-size:16px; margin:0}
+    .print-only .meta{font-size:11px; color:#444; margin-top:3px}
+    thead th{position:static}
+    .tbl-wrap{overflow:visible; border:none}
+    tbody tr:hover{background:transparent}
+  }
+</style>
+</head>
+<body>
+
+<header class="app">
+  <div>
+    <h1>🥟 包子媽 進銷存・毛利報表</h1>
+    <div class="sub">Shop2000 訂單分析 · 客戶 / 訂單 / 廠商 / 毛利</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="file-meta" id="fileMeta" style="display:none"></div>
+  <button class="btn ghost no-print" id="btnAdd" style="display:none;color:#fff;border-color:rgba(255,255,255,.4)">＋ 加月份</button>
+  <button class="btn ghost no-print" id="btnReload" style="display:none;color:#fff;border-color:rgba(255,255,255,.4)">↻ 重新開始</button>
+</header>
+
+<div class="print-only" id="printHead"></div>
+
+<!-- 拖放區 -->
+<div id="drop">
+  <div class="big">📑</div>
+  <h2>拖入一個或多個月份的 Shop2000 訂單 CSV，或點此選擇</h2>
+  <div>可一次選多個月份，自動合併並去除重複 · 資料只在你的瀏覽器內處理，不上傳</div>
+  <input type="file" id="file" accept=".csv,text/csv" multiple>
+</div>
+
+<!-- 工具列 -->
+<div class="toolbar no-print" id="toolbar" style="display:none">
+  <label>月份</label><select id="fMonth"><option value="">全部</option></select>
+  <label>供應商</label><select id="fSupplier"><option value="">全部</option></select>
+  <label>貨款</label><select id="fPay"><option value="">全部</option></select>
+  <label>出貨</label><select id="fShip"><option value="">全部</option></select>
+  <input type="search" id="fKw" placeholder="搜尋 購買人 / 商品…">
+  <button class="btn ghost" id="btnClear">清除篩選</button>
+  <div class="spacer" style="flex:1"></div>
+  <button class="btn" id="btnPrint">🖨 列印目前報表</button>
+  <button class="btn primary" id="btnExport">⬇ 匯出 CSV</button>
+</div>
+
+<!-- 分頁 -->
+<div class="tabs no-print" id="tabs" style="display:none">
+  <div class="tab active" data-v="overview">📊 總覽</div>
+  <div class="tab" data-v="profit">💰 毛利分析</div>
+  <div class="tab" data-v="supplier">🏭 廠商對帳</div>
+  <div class="tab" data-v="customer">👥 客戶分析</div>
+  <div class="tab" data-v="orders">📋 訂單明細</div>
+</div>
+
+<main id="main" style="display:none">
+  <section class="view active" id="v-overview"></section>
+  <section class="view" id="v-profit"></section>
+  <section class="view" id="v-supplier"></section>
+  <section class="view" id="v-customer"></section>
+  <section class="view" id="v-orders"></section>
+</main>
+
+<script>
+"use strict";
+/* =========================================================================
+   包子媽 進銷存・毛利報表 — 純前端單檔工具
+   毛利 = Σ折扣後 − Σ(成本價×件數)，不含運費與金流手續費
+   ========================================================================= */
+
+const $ = s => document.querySelector(s);
+const fmt = n => (n==null||isNaN(n)) ? '—' : Math.round(n).toLocaleString('zh-TW');
+const fmtP = n => (n==null||isNaN(n)) ? '—' : n.toFixed(1)+'%';
+const num = s => { if(s==null) return 0; const v=parseFloat(String(s).replace(/[,\s]/g,'')); return isNaN(v)?0:v; };
+const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+// 訂單層級欄位:需向下填滿(同訂單後續商品列留空)
+const ORDER_COLS = ['訂單編號','購買日期','購買人姓名','會員序號','會員等級','購買人Email','購買人電話',
+  '購買人手機','收貨人姓名','送貨地址','發票資料','付款方式','貨款狀態','匯款日期','貨運方式','出貨狀態',
+  '出貨單號','商品金額','運費','額外費用','發票稅','金流手續費','總計金額','總價折扣','折扣金額',
+  '買方備註','前台備註','後台備註'];
+
+let STATE = { rows:[], filtered:[], files:[], seenFiles:new Set(), curView:'overview', sort:{} };
+
+/* ---------- CSV 解析 (RFC4180) ---------- */
+function parseCSV(text){
+  if(text.charCodeAt(0)===0xFEFF) text=text.slice(1);
+  const rows=[]; let row=[],f='',i=0,q=false;
+  while(i<text.length){
+    const c=text[i];
+    if(q){
+      if(c==='"'){ if(text[i+1]==='"'){f+='"';i+=2;continue;} q=false;i++;continue; }
+      f+=c;i++;
+    }else{
+      if(c==='"'){q=true;i++;}
+      else if(c===','){row.push(f);f='';i++;}
+      else if(c==='\r'){i++;}
+      else if(c==='\n'){row.push(f);rows.push(row);row=[];f='';i++;}
+      else{f+=c;i++;}
+    }
+  }
+  if(f!==''||row.length){row.push(f);rows.push(row);}
+  return rows;
+}
+
+/* ---------- 編碼偵測 (UTF-8 -> Big5 fallback) ---------- */
+function decodeBuffer(buf){
+  let txt = new TextDecoder('utf-8',{fatal:false}).decode(buf);
+  if(txt.includes('�')){
+    try{ const b5=new TextDecoder('big5',{fatal:false}).decode(buf); if(b5 && !b5.includes('�')) txt=b5; }catch(e){}
+  }
+  return txt;
+}
+
+/* ---------- 載入 ---------- */
+// 解析單一 CSV 文字 → 該檔的明細列(物件化 + 訂單層級欄位向下填滿)
+function processCSV(text){
+  const matrix = parseCSV(text);
+  if(matrix.length<2) throw new Error('檔案沒有資料列');
+  const head = matrix[0].map(h=>h.trim());
+  const idx = {}; head.forEach((h,k)=>idx[h]=k);
+  if(idx['訂單編號']==null || idx['商品名稱']==null)
+    throw new Error('不是 Shop2000 訂單 CSV(缺「訂單編號 / 商品名稱」)');
+  // 注意:訂單編號變更時必須重置 carry,否則「大多數訂單為空、少數有值」的
+  //       欄位(如 額外費用/折扣金額)會被前一筆訂單的值污染。
+  let carry = {};
+  let prevId = null;
+  const rows = [];
+  for(let m=1;m<matrix.length;m++){
+    const raw=matrix[m]; if(raw.length===1 && raw[0].trim()==='') continue;
+    const o={};
+    head.forEach((h,k)=>o[h]=(raw[k]!=null?raw[k].trim():''));
+    const oid = o['訂單編號'] || carry['訂單編號'] || '';
+    if(oid !== prevId){ carry = {}; prevId = oid; }   // 新訂單 → 清空,避免跨單污染
+    ORDER_COLS.forEach(c=>{ if(o[c]) carry[c]=o[c]; else o[c]=carry[c]||''; });
+    // 衍生欄位
+    o._isProduct = !!o['商品名稱'];
+    o._qty   = num(o['件數']);
+    o._rev   = o['折扣後']!=='' ? num(o['折扣後']) : num(o['小計']);
+    o._cost  = num(o['成本價']) * o._qty;
+    o._gp    = o._rev - o._cost;
+    o._month = (o['購買日期']||'').slice(0,7).replace(/\//g,'-'); // YYYY-MM
+    rows.push(o);
+  }
+  return rows;
+}
+
+// 整檔內容指紋(辨識「同一個檔被載入兩次」;不做列級去重,以免誤殺真實明細
+// — 因 Shop2000 的「商品電腦序號」是商品主檔 ID,同商品跨訂單共用,不可作明細鍵)
+function hashText(s){ let h=5381; for(let i=0;i<s.length;i++){ h=((h*33)^s.charCodeAt(i))>>>0; } return h.toString(36)+'-'+s.length; }
+
+// 載入一個或多個 CSV → 以「檔案」為單位合併;內容相同的檔自動略過
+function loadFiles(fileList){
+  const files = [...fileList].filter(f=>/\.csv$/i.test(f.name));
+  if(!files.length){ alert('請選擇 CSV 檔案'); return; }
+  let pending=files.length, dupFiles=0; const errs=[];
+  files.forEach(file=>{
+    const r = new FileReader();
+    r.onload = e => {
+      try{
+        const text = decodeBuffer(e.target.result);
+        const fp = hashText(text);
+        if(STATE.seenFiles.has(fp)){ dupFiles++; }          // 整檔重複 → 跳過
+        else{
+          const rows = processCSV(text);
+          STATE.seenFiles.add(fp);
+          STATE.rows.push(...rows);
+          if(!STATE.files.includes(file.name)) STATE.files.push(file.name);
+        }
+      }catch(err){ console.error(err); errs.push(file.name+':'+err.message); }
+      if(--pending===0) finishLoad(dupFiles,errs);
+    };
+    r.onerror = () => { errs.push(file.name+':讀取失敗'); if(--pending===0) finishLoad(dupFiles,errs); };
+    r.readAsArrayBuffer(file);
+  });
+}
+
+function finishLoad(dupFiles,errs){
+  if(errs.length) alert('部分檔案無法載入:\n'+errs.join('\n'));
+  if(!STATE.rows.length) return;
+  // 合併後依購買日期重新排序(新→舊);同訂單日期相同會自然聚在一起
+  STATE.rows.sort((a,b)=>(b['購買日期']||'').localeCompare(a['購買日期']||''));
+  buildFilters();
+  applyFilter();
+  showApp();
+  if(dupFiles) log(`已略過 ${dupFiles} 個內容相同的重複檔`);
+}
+
+// 簡易提示
+function log(msg){ const fm=$('#fileMeta'); if(fm) fm.title=msg; console.log(msg); }
+
+// 相容單檔呼叫(測試/舊用法)
+function loadFile(file){ loadFiles([file]); }
+
+function showApp(){
+  $('#drop').style.display='none';
+  $('#toolbar').style.display='flex';
+  $('#tabs').style.display='flex';
+  $('#main').style.display='block';
+  $('#btnReload').style.display='inline-block';
+  $('#btnAdd').style.display='inline-block';
+  const fm=$('#fileMeta'); fm.style.display='block';
+  const months=[...new Set(STATE.rows.map(r=>r._month).filter(Boolean))].sort();
+  fm.innerHTML=`<b>${STATE.files.length} 個檔 · ${fmt(STATE.rows.length)} 列</b><br>${months.length} 個月份:${esc(months.join('、'))}`;
+}
+
+/* ---------- 篩選 ---------- */
+function buildFilters(){
+  const months=[...new Set(STATE.rows.map(r=>r._month).filter(Boolean))].sort();
+  const sup=[...new Set(STATE.rows.filter(r=>r._isProduct).map(r=>r['供應商']||'(未填供應商)'))].sort();
+  const pay=[...new Set(STATE.rows.map(r=>r['貨款狀態']).filter(Boolean))].sort();
+  const ship=[...new Set(STATE.rows.map(r=>r['出貨狀態']).filter(Boolean))].sort();
+  const fill=(sel,arr)=>{ const e=$(sel); e.innerHTML='<option value="">全部</option>'+arr.map(v=>`<option>${esc(v)}</option>`).join(''); };
+  fill('#fMonth',months); fill('#fSupplier',sup); fill('#fPay',pay); fill('#fShip',ship);
+}
+function applyFilter(){
+  const m=$('#fMonth').value, s=$('#fSupplier').value, p=$('#fPay').value, sh=$('#fShip').value;
+  const kw=$('#fKw').value.trim().toLowerCase();
+  STATE.filtered = STATE.rows.filter(r=>{
+    if(m && r._month!==m) return false;
+    if(s){ const sv=r['供應商']||'(未填供應商)'; if(sv!==s) return false; }
+    if(p && r['貨款狀態']!==p) return false;
+    if(sh && r['出貨狀態']!==sh) return false;
+    if(kw){ const hay=((r['購買人姓名']||'')+' '+(r['商品名稱']||'')).toLowerCase(); if(!hay.includes(kw)) return false; }
+    return true;
+  });
+  render();
+}
+
+/* ---------- 彙總工具 ---------- */
+const products = () => STATE.filtered.filter(r=>r._isProduct);
+function orderMap(){
+  const m=new Map();
+  for(const r of STATE.filtered){
+    const id=r['訂單編號']||'(無編號)';
+    if(!m.has(id)) m.set(id,{id, head:r, lines:[], rev:0, cost:0, gp:0, qty:0});
+    const o=m.get(id);
+    if(r._isProduct){ o.lines.push(r); o.rev+=r._rev; o.cost+=r._cost; o.gp+=r._gp; o.qty+=r._qty; }
+  }
+  return m;
+}
+function totals(){
+  const ps=products();
+  const rev=ps.reduce((a,r)=>a+r._rev,0), cost=ps.reduce((a,r)=>a+r._cost,0);
+  const qty=ps.reduce((a,r)=>a+r._qty,0);
+  const om=orderMap();
+  let freight=0, adjust=0, grand=0; const seen=new Set();
+  for(const r of STATE.filtered){ const id=r['訂單編號']; if(!seen.has(id)){ seen.add(id);
+    freight+=num(r['運費']); adjust+=num(r['額外費用']); grand+=num(r['總計金額']); } }
+  return { rev, cost, gp:rev-cost, margin: rev? (rev-cost)/rev*100 : 0, qty,
+           freight, adjust, grand, orders: om.size, items: ps.length, om };
+}
+
+/* ---------- 排序 ---------- */
+function sortRows(rows,key,def='desc'){
+  const st=STATE.sort[STATE.curView]||{key:def==='desc'?key:null};
+  let {col,dir}=st.col?st:{col:key,dir:def};
+  rows.sort((a,b)=>{
+    let x=a[col],y=b[col];
+    if(typeof x==='number'&&typeof y==='number') return dir==='asc'?x-y:y-x;
+    x=String(x==null?'':x); y=String(y==null?'':y);
+    return dir==='asc'?x.localeCompare(y,'zh-Hant'):y.localeCompare(x,'zh-Hant');
+  });
+  return rows;
+}
+function thSort(label,col,cls=''){
+  const st=STATE.sort[STATE.curView]||{};
+  const a = st.col===col ? (st.dir==='asc'?'asc':'desc') : '';
+  const arr = st.col===col ? (st.dir==='asc'?'▲':'▼') : '↕';
+  return `<th class="sortable ${cls} ${a}" data-col="${col}">${label} <span class="arr">${arr}</span></th>`;
+}
+function bindSort(){
+  document.querySelectorAll('#v-'+STATE.curView+' th.sortable').forEach(th=>{
+    th.onclick=()=>{
+      const col=th.dataset.col; const st=STATE.sort[STATE.curView]||{};
+      const dir = (st.col===col && st.dir==='desc')?'asc':'desc';
+      STATE.sort[STATE.curView]={col,dir}; render();
+    };
+  });
+}
+
+/* ---------- 渲染:總覽 ---------- */
+function renderOverview(){
+  const t=totals();
+  const loss=products().filter(r=>r._gp<0);
+  // 貨款狀態(以訂單計)
+  let paidAmt=0,paidN=0,waitAmt=0,waitN=0,unship=0;
+  for(const [,o] of t.om){
+    const ps=o.head['貨款狀態']||'';
+    if(ps.includes('已收')){ paidN++; paidAmt+=o.rev; }
+    else if(ps.includes('等待')||ps.includes('未')){ waitN++; waitAmt+=o.rev; }
+    const ss=o.head['出貨狀態']||'';
+    if(ss.includes('未出貨')) unship++;
+  }
+  const aov = t.orders? t.rev/t.orders : 0;
+
+  const kpis=[
+    {l:'訂單數',v:fmt(t.orders),n:`${fmt(t.items)} 個品項`},
+    {l:'銷售件數',v:fmt(t.qty),n:'商品總件數'},
+    {l:'商品營收',v:'$'+fmt(t.rev),n:'折扣後小計合計',cls:'hl'},
+    {l:'訂單實收總額',v:'$'+fmt(t.grand),n:'含運費・折讓後'},
+    {l:'進貨成本',v:'$'+fmt(t.cost),n:'成本價×件數'},
+    {l:'毛利',v:'$'+fmt(t.gp),n:'營收 − 成本',cls:t.gp>=0?'good':'bad'},
+    {l:'毛利率',v:fmtP(t.margin),n:'毛利 ÷ 營收',cls:'good'},
+    {l:'平均客單價',v:'$'+fmt(aov),n:'商品營收 ÷ 訂單數'},
+    {l:'已收貨款',v:'$'+fmt(paidAmt),n:`${paidN} 筆訂單`,cls:'good'},
+    {l:'待收貨款',v:'$'+fmt(waitAmt),n:`${waitN} 筆訂單`,cls:waitAmt>0?'warn':''},
+    {l:'未出貨',v:fmt(unship),n:'筆訂單待處理',cls:unship>0?'warn':''},
+    {l:'賠售品項',v:fmt(loss.length),n:'成本 > 售價',cls:loss.length?'bad':''},
+  ];
+
+  // Top 供應商(成本) & Top 商品(毛利)
+  const supAgg=aggregate(products(),r=>r['供應商']||'(未填供應商)');
+  const topSup=[...supAgg.values()].sort((a,b)=>b.cost-a.cost).slice(0,8);
+  const maxCost=Math.max(1,...topSup.map(s=>s.cost));
+  const prodAgg=aggregate(products(),r=>r['商品名稱']);
+  const topProd=[...prodAgg.values()].sort((a,b)=>b.gp-a.gp).slice(0,8);
+  const maxGp=Math.max(1,...topProd.map(p=>p.gp));
+
+  $('#v-overview').innerHTML = `
+    <div class="panel"><div class="kpi-grid">
+      ${kpis.map(k=>`<div class="kpi ${k.cls||''}"><div class="label">${k.l}</div><div class="val num">${k.v}</div><div class="note">${k.n}</div></div>`).join('')}
+    </div></div>
+    <div class="row2">
+      <div class="panel">
+        <h3>🏭 應付廠商貨款 Top 8 <span class="tag">進貨成本</span></h3>
+        <div class="tbl-wrap"><table><thead><tr><th>供應商</th><th class="r">成本(應付)</th><th>占比</th></tr></thead><tbody>
+        ${topSup.map(s=>`<tr><td>${esc(s.key)}</td><td class="r num">$${fmt(s.cost)}</td>
+          <td><span class="bar"><i style="width:${Math.round(s.cost/maxCost*100)}%"></i></span></td></tr>`).join('')}
+        </tbody></table></div>
+      </div>
+      <div class="panel">
+        <h3>💰 毛利貢獻商品 Top 8</h3>
+        <div class="tbl-wrap"><table><thead><tr><th>商品</th><th class="r">毛利</th><th>占比</th></tr></thead><tbody>
+        ${topProd.map(p=>`<tr><td title="${esc(p.key)}">${esc(p.key.length>22?p.key.slice(0,22)+'…':p.key)}</td>
+          <td class="r num ${p.gp>=0?'pos':'neg'}">$${fmt(p.gp)}</td>
+          <td><span class="bar"><i style="width:${Math.round(Math.max(0,p.gp)/maxGp*100)}%"></i></span></td></tr>`).join('')}
+        </tbody></table></div>
+      </div>
+    </div>
+    <p class="hint">※ 毛利 = 折扣後營收 − 進貨成本(成本價×件數),未扣運費、金流手續費。本期運費收入 $${fmt(t.freight)}、額外折讓 −$${fmt(Math.abs(t.adjust))} 已反映於訂單實收總額。數字依目前篩選即時計算。</p>
+  `;
+}
+
+/* 通用彙總:key -> {key,qty,rev,cost,gp,items,...} */
+function aggregate(rows,keyFn){
+  const m=new Map();
+  for(const r of rows){
+    const k=keyFn(r); if(k==null||k==='') continue;
+    if(!m.has(k)) m.set(k,{key:k,qty:0,rev:0,cost:0,gp:0,items:0,orders:new Set()});
+    const o=m.get(k);
+    o.qty+=r._qty; o.rev+=r._rev; o.cost+=r._cost; o.gp+=r._gp; o.items++;
+    o.orders.add(r['訂單編號']);
+  }
+  for(const o of m.values()){ o.margin=o.rev?o.gp/o.rev*100:0; o.orderN=o.orders.size; }
+  return m;
+}
+
+/* ---------- 毛利分析(依商品) ---------- */
+function renderProfit(){
+  let rows=[...aggregate(products(),r=>r['商品名稱']).values()].map(o=>({
+    商品:o.key, 供應商:[...new Set(products().filter(r=>r['商品名稱']===o.key).map(r=>r['供應商']))].join(','),
+    件數:o.qty, 營收:o.rev, 成本:o.cost, 毛利:o.gp, 毛利率:o.margin
+  }));
+  // 供應商欄太慢,改用快取
+  const supByName={}; for(const r of products()){ (supByName[r['商品名稱']]=supByName[r['商品名稱']]||new Set()).add(r['供應商']||'—'); }
+  rows.forEach(r=>r.供應商=[...supByName[r.商品]].join(','));
+  sortRows(rows,'毛利');
+  const tot=rows.reduce((a,r)=>({件數:a.件數+r.件數,營收:a.營收+r.營收,成本:a.成本+r.成本,毛利:a.毛利+r.毛利}),{件數:0,營收:0,成本:0,毛利:0});
+  STATE._export={name:'毛利分析_依商品',rows,cols:['商品','供應商','件數','營收','成本','毛利','毛利率']};
+  $('#v-profit').innerHTML = panelTable('💰 商品毛利明細', rows.length+' 項商品',
+    `<tr>${thSort('商品','商品')}${thSort('供應商','供應商')}${thSort('件數','件數','r')}${thSort('營收','營收','r')}${thSort('成本','成本','r')}${thSort('毛利','毛利','r')}${thSort('毛利率','毛利率','r')}</tr>`,
+    rows.map(r=>`<tr>
+      <td title="${esc(r.商品)}">${esc(r.商品.length>34?r.商品.slice(0,34)+'…':r.商品)}</td>
+      <td>${esc(r.供應商)}</td>
+      <td class="r num">${fmt(r.件數)}</td>
+      <td class="r num">$${fmt(r.營收)}</td>
+      <td class="r num">$${fmt(r.成本)}</td>
+      <td class="r num ${r.毛利>=0?'pos':'neg'}">$${fmt(r.毛利)}</td>
+      <td class="r num">${marginPill(r.毛利率)}</td></tr>`).join(''),
+    `<tr><td>合計</td><td></td><td class="r num">${fmt(tot.件數)}</td><td class="r num">$${fmt(tot.營收)}</td>
+      <td class="r num">$${fmt(tot.成本)}</td><td class="r num ${tot.毛利>=0?'pos':'neg'}">$${fmt(tot.毛利)}</td>
+      <td class="r num">${fmtP(tot.營收?tot.毛利/tot.營收*100:0)}</td></tr>`);
+}
+
+/* ---------- 廠商對帳 ---------- */
+function renderSupplier(){
+  let rows=[...aggregate(products(),r=>r['供應商']||'(未填供應商)').values()].map(o=>({
+    供應商:o.key, 品項數:o.items, 件數:o.qty, 應付成本:o.cost, 營收貢獻:o.rev, 毛利:o.gp, 毛利率:o.margin
+  }));
+  sortRows(rows,'應付成本');
+  const tot=rows.reduce((a,r)=>({品項數:a.品項數+r.品項數,件數:a.件數+r.件數,應付成本:a.應付成本+r.應付成本,營收貢獻:a.營收貢獻+r.營收貢獻,毛利:a.毛利+r.毛利}),{品項數:0,件數:0,應付成本:0,營收貢獻:0,毛利:0});
+  STATE._export={name:'廠商對帳',rows,cols:['供應商','品項數','件數','應付成本','營收貢獻','毛利','毛利率']};
+  $('#v-supplier').innerHTML = panelTable('🏭 廠商對帳 / 應付貨款','「應付成本」= 該供應商進貨成本合計,可作對帳基準',
+    `<tr>${thSort('供應商','供應商')}${thSort('品項數','品項數','r')}${thSort('件數','件數','r')}${thSort('應付成本(進貨)','應付成本','r')}${thSort('營收貢獻','營收貢獻','r')}${thSort('毛利','毛利','r')}${thSort('毛利率','毛利率','r')}</tr>`,
+    rows.map(r=>`<tr>
+      <td>${esc(r.供應商)}</td>
+      <td class="r num">${fmt(r.品項數)}</td>
+      <td class="r num">${fmt(r.件數)}</td>
+      <td class="r num"><b>$${fmt(r.應付成本)}</b></td>
+      <td class="r num">$${fmt(r.營收貢獻)}</td>
+      <td class="r num ${r.毛利>=0?'pos':'neg'}">$${fmt(r.毛利)}</td>
+      <td class="r num">${marginPill(r.毛利率)}</td></tr>`).join(''),
+    `<tr><td>合計</td><td class="r num">${fmt(tot.品項數)}</td><td class="r num">${fmt(tot.件數)}</td>
+      <td class="r num">$${fmt(tot.應付成本)}</td><td class="r num">$${fmt(tot.營收貢獻)}</td>
+      <td class="r num ${tot.毛利>=0?'pos':'neg'}">$${fmt(tot.毛利)}</td><td class="r num">${fmtP(tot.營收貢獻?tot.毛利/tot.營收貢獻*100:0)}</td></tr>`,
+    `<p class="hint">※「已付款」資料不在此 CSV(在「陸貨專區」Google Sheets),日後可再串接比對。目前「應付成本」為依訂單成本價推算的進貨金額。</p>`);
+}
+
+/* ---------- 客戶分析 ---------- */
+function renderCustomer(){
+  const m=new Map();
+  for(const r of products()){
+    const k=r['購買人姓名']||'(匿名)';
+    if(!m.has(k)) m.set(k,{客戶:k,等級:r['會員等級']||'',訂單:new Set(),件數:0,營收:0,成本:0,毛利:0,最近:''});
+    const o=m.get(k); o.訂單.add(r['訂單編號']); o.件數+=r._qty; o.營收+=r._rev; o.成本+=r._cost; o.毛利+=r._gp;
+    const d=r['購買日期']||''; if(d>o.最近) o.最近=d; if(r['會員等級']) o.等級=r['會員等級'];
+  }
+  let rows=[...m.values()].map(o=>({客戶:o.客戶,等級:o.等級,訂單數:o.訂單.size,件數:o.件數,營收:o.營收,毛利:o.毛利,毛利率:o.營收?o.毛利/o.營收*100:0,最近:o.最近.slice(0,10)}));
+  sortRows(rows,'營收');
+  const tot=rows.reduce((a,r)=>({訂單數:a.訂單數+r.訂單數,件數:a.件數+r.件數,營收:a.營收+r.營收,毛利:a.毛利+r.毛利}),{訂單數:0,件數:0,營收:0,毛利:0});
+  STATE._export={name:'客戶分析',rows,cols:['客戶','等級','訂單數','件數','營收','毛利','毛利率','最近']};
+  $('#v-customer').innerHTML = panelTable('👥 客戶消費 / 毛利貢獻', rows.length+' 位客戶',
+    `<tr>${thSort('客戶','客戶')}${thSort('會員等級','等級')}${thSort('訂單數','訂單數','r')}${thSort('件數','件數','r')}${thSort('消費營收','營收','r')}${thSort('毛利貢獻','毛利','r')}${thSort('毛利率','毛利率','r')}${thSort('最近購買','最近')}</tr>`,
+    rows.map(r=>`<tr>
+      <td>${esc(r.客戶)}</td><td><span class="pill n">${esc(r.等級||'—')}</span></td>
+      <td class="r num">${fmt(r.訂單數)}</td><td class="r num">${fmt(r.件數)}</td>
+      <td class="r num">$${fmt(r.營收)}</td>
+      <td class="r num ${r.毛利>=0?'pos':'neg'}">$${fmt(r.毛利)}</td>
+      <td class="r num">${marginPill(r.毛利率)}</td>
+      <td class="num">${esc(r.最近)}</td></tr>`).join(''),
+    `<tr><td>合計</td><td></td><td class="r num">${fmt(tot.訂單數)}</td><td class="r num">${fmt(tot.件數)}</td>
+      <td class="r num">$${fmt(tot.營收)}</td><td class="r num ${tot.毛利>=0?'pos':'neg'}">$${fmt(tot.毛利)}</td>
+      <td class="r num">${fmtP(tot.營收?tot.毛利/tot.營收*100:0)}</td><td></td></tr>`);
+}
+
+/* ---------- 訂單明細 ---------- */
+function renderOrders(){
+  const om=orderMap();
+  let rows=[...om.values()].map(o=>({
+    _o:o, 訂單編號:o.id, 日期:(o.head['購買日期']||'').slice(0,16), 購買人:o.head['購買人姓名']||'',
+    品項:o.lines.length, 件數:o.qty, 營收:o.rev, 成本:o.cost, 毛利:o.gp, 毛利率:o.rev?o.gp/o.rev*100:0,
+    總計:num(o.head['總計金額']), 貨款:o.head['貨款狀態']||'', 出貨:o.head['出貨狀態']||''
+  }));
+  sortRows(rows,'日期');
+  const tot=rows.reduce((a,r)=>({件數:a.件數+r.件數,營收:a.營收+r.營收,成本:a.成本+r.成本,毛利:a.毛利+r.毛利,總計:a.總計+r.總計}),{件數:0,營收:0,成本:0,毛利:0,總計:0});
+  STATE._export={name:'訂單明細',rows:rows.map(r=>({訂單編號:r.訂單編號,日期:r.日期,購買人:r.購買人,品項:r.品項,件數:r.件數,營收:r.營收,成本:r.成本,毛利:r.毛利,毛利率:r.毛利率,總計金額:r.總計,貨款狀態:r.貨款,出貨狀態:r.出貨})),
+    cols:['訂單編號','日期','購買人','品項','件數','營收','成本','毛利','毛利率','總計金額','貨款狀態','出貨狀態']};
+  $('#v-orders').innerHTML = panelTable('📋 訂單明細(點 ＋ 展開品項)', rows.length+' 筆訂單',
+    `<tr><th></th>${thSort('訂單編號','訂單編號')}${thSort('日期','日期')}${thSort('購買人','購買人')}${thSort('品項','品項','r')}${thSort('營收','營收','r')}${thSort('成本','成本','r')}${thSort('毛利','毛利','r')}${thSort('毛利率','毛利率','r')}${thSort('貨款','貨款','c')}${thSort('出貨','出貨','c')}</tr>`,
+    rows.map((r,i)=>`<tr data-oid="${esc(r.訂單編號)}">
+      <td class="expand" data-i="${i}">＋</td>
+      <td class="num">${esc(r.訂單編號)}</td><td class="num">${esc(r.日期)}</td><td>${esc(r.購買人)}</td>
+      <td class="r num">${fmt(r.品項)}</td>
+      <td class="r num">$${fmt(r.營收)}</td><td class="r num">$${fmt(r.成本)}</td>
+      <td class="r num ${r.毛利>=0?'pos':'neg'}">$${fmt(r.毛利)}</td>
+      <td class="r num">${marginPill(r.毛利率)}</td>
+      <td class="c">${payPill(r.貨款)}</td><td class="c">${shipPill(r.出貨)}</td></tr>`).join(''),
+    `<tr><td></td><td>合計</td><td></td><td></td><td class="r num">${fmt(tot.件數)} 件</td>
+      <td class="r num">$${fmt(tot.營收)}</td><td class="r num">$${fmt(tot.成本)}</td>
+      <td class="r num ${tot.毛利>=0?'pos':'neg'}">$${fmt(tot.毛利)}</td>
+      <td class="r num">${fmtP(tot.營收?tot.毛利/tot.營收*100:0)}</td><td></td><td></td></tr>`);
+  // 展開
+  STATE._orderRows=rows;
+}
+
+/* ---------- 共用片段 ---------- */
+function panelTable(title,tag,thead,tbody,tfoot,extra=''){
+  return `<div class="panel">
+    <div class="panel-head"><h3>${title} <span class="tag">${tag}</span></h3></div>
+    <div class="tbl-wrap"><table><thead>${thead}</thead><tbody>${tbody||'<tr><td colspan="12" class="empty">無資料</td></tr>'}</tbody>
+    ${tfoot?`<tfoot>${tfoot}</tfoot>`:''}</table></div>${extra}</div>`;
+}
+function marginPill(p){ const c=p>=30?'g':p>=10?'b':p>=0?'w':'r'; return `<span class="pill ${c}">${fmtP(p)}</span>`; }
+function payPill(s){ if(!s) return '<span class="pill n">—</span>'; if(s.includes('已收')) return `<span class="pill g">${esc(s)}</span>`; if(s.includes('等待')) return `<span class="pill w">${esc(s)}</span>`; return `<span class="pill n">${esc(s)}</span>`; }
+function shipPill(s){ if(!s) return '<span class="pill n">—</span>'; if(s.includes('已出')) return `<span class="pill g">${esc(s)}</span>`; if(s.includes('未出')) return `<span class="pill w">${esc(s)}</span>`; if(s.includes('直發')) return `<span class="pill b">${esc(s)}</span>`; return `<span class="pill n">${esc(s)}</span>`; }
+
+/* ---------- 主渲染 ---------- */
+function render(){
+  ({overview:renderOverview,profit:renderProfit,supplier:renderSupplier,customer:renderCustomer,orders:renderOrders}[STATE.curView])();
+  bindSort();
+  if(STATE.curView==='orders') bindExpand();
+  updatePrintHead();
+}
+function bindExpand(){
+  document.querySelectorAll('#v-orders .expand').forEach(td=>{
+    td.onclick=()=>{
+      const tr=td.closest('tr'); const i=+td.dataset.i; const o=STATE._orderRows[i]._o;
+      if(td.textContent==='－'){ td.textContent='＋'; let n=tr.nextElementSibling; while(n&&n.classList.contains('sub-row')){const x=n;n=n.nextElementSibling;x.remove();} return; }
+      td.textContent='－';
+      const html=o.lines.map(l=>`<tr class="sub-row"><td></td><td colspan="3">${esc(l['商品名稱'])}${l['規格']?' ('+esc(l['規格'])+')':''}</td>
+        <td class="r num">${fmt(l._qty)} × $${fmt(num(l['單價']))}</td>
+        <td class="r num">$${fmt(l._rev)}</td><td class="r num">$${fmt(l._cost)}</td>
+        <td class="r num ${l._gp>=0?'pos':'neg'}">$${fmt(l._gp)}</td><td colspan="3" class="num">${esc(l['供應商']||'')}</td></tr>`).join('');
+      tr.insertAdjacentHTML('afterend',html);
+    };
+  });
+}
+
+/* ---------- 列印標頭 ---------- */
+function updatePrintHead(){
+  const names={overview:'營運總覽',profit:'毛利分析',supplier:'廠商對帳',customer:'客戶分析',orders:'訂單明細'};
+  const f=[]; if($('#fMonth').value)f.push('月份:'+$('#fMonth').value); if($('#fSupplier').value)f.push('供應商:'+$('#fSupplier').value);
+  if($('#fPay').value)f.push('貨款:'+$('#fPay').value); if($('#fShip').value)f.push('出貨:'+$('#fShip').value); if($('#fKw').value)f.push('關鍵字:'+$('#fKw').value);
+  $('#printHead').innerHTML=`<h1>🥟 包子媽 進銷存報表 — ${names[STATE.curView]}</h1>
+    <div class="meta">來源:${esc(STATE.fileName)}　列印日期:${new Date().toLocaleDateString('zh-TW')}${f.length?'　篩選:'+esc(f.join('；')):''}</div>`;
+}
+
+/* ---------- 匯出 CSV ---------- */
+function exportCSV(){
+  const ex=STATE._export; if(!ex){ return; }
+  const q=v=>{ const s=String(v==null?'':v); return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
+  const lines=[ex.cols.map(q).join(',')];
+  for(const r of ex.rows) lines.push(ex.cols.map(c=>{ let v=r[c]; if(typeof v==='number'&&c==='毛利率') v=v.toFixed(1); else if(typeof v==='number') v=Math.round(v); return q(v); }).join(','));
+  const blob=new Blob(['﻿'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  const mon=$('#fMonth').value?('_'+$('#fMonth').value):'';
+  a.download=`包子媽_${ex.name}${mon}.csv`; a.click(); URL.revokeObjectURL(a.href);
+}
+
+/* ---------- 事件綁定 ---------- */
+const drop=$('#drop'), fileInput=$('#file');
+drop.onclick=()=>fileInput.click();
+fileInput.onchange=e=>{ if(e.target.files.length) loadFiles(e.target.files); fileInput.value=''; };
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('hot');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('hot');}));
+drop.addEventListener('drop',e=>{ if(e.dataTransfer.files.length) loadFiles(e.dataTransfer.files); });
+window.addEventListener('dragover',e=>e.preventDefault());
+window.addEventListener('drop',e=>e.preventDefault());
+
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  t.classList.add('active'); $('#v-'+t.dataset.v).classList.add('active');
+  STATE.curView=t.dataset.v; render();
+});
+['#fMonth','#fSupplier','#fPay','#fShip'].forEach(s=>$(s).onchange=applyFilter);
+$('#fKw').oninput=()=>{ clearTimeout(window._kt); window._kt=setTimeout(applyFilter,200); };
+$('#btnClear').onclick=()=>{ ['#fMonth','#fSupplier','#fPay','#fShip'].forEach(s=>$(s).value=''); $('#fKw').value=''; applyFilter(); };
+$('#btnPrint').onclick=()=>window.print();
+$('#btnExport').onclick=exportCSV;
+$('#btnReload').onclick=()=>location.reload();
+$('#btnAdd').onclick=()=>fileInput.click();
+</script>
+</body>
+</html>

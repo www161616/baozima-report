@@ -1,0 +1,8 @@
+# ===== 隱私防線(白名單式)=====
+# 預設排除根目錄所有檔案與資料夾,只發布「無資料的工具程式」index.html。
+# 這可確保含個資的 data\*.csv、含敏感資訊的 CONTEXT.md、.claude\ 永遠不會被推上 GitHub。
+/*
+
+# 只允許這兩個檔
+!index.html
+!.gitignore
